@@ -17,7 +17,7 @@ are so few positive cases.
 1. Repo setup ✅
 2. EDA and data-quality audit ✅
 3. Preprocessing and a fixed train/test split ✅
-4. Baselines: logistic regression, gradient boosting / EBM
+4. Baselines: age-only, logistic regression, gradient boosting ✅
 5. Learned integer points score
 6. Evaluation: discrimination, calibration, decision curves, bootstrap CIs
 7. Write-up of results and limitations
@@ -67,6 +67,32 @@ use few, clinically defensible variables.
 - The test set holds only 62 strokes, so every test metric is reported with a
   bootstrap confidence interval.
 
+## Baselines (step 4)
+Tuned with 5-fold stratified cross-validation on the **training set only**.
+No class weighting or SMOTE, because both distort predicted probabilities.
+Test-set probabilities are saved to `results/predictions/` and are not scored
+until step 6.
+
+| Model | CV AUROC (± SD) | CV AUPRC | CV Brier |
+|---|---|---|---|
+| Age only (logistic) | 0.835 ± 0.024 | 0.165 | 0.0430 |
+| Logistic regression, all features | 0.849 ± 0.029 | 0.218 | 0.0427 |
+| Gradient boosting, all features | 0.851 ± 0.026 | 0.228 | 0.0421 |
+
+A random model has an AUPRC of 0.049, the prevalence.
+
+- **Age alone does most of the work.** The other nine features add about 0.015
+  AUROC, less than the fold-to-fold spread.
+- **The black box doesn't beat the linear model.** The tuned boosting model
+  sits at the simplest corner of its grid (depth 2, 100 trees).
+- **The extra features help most on AUPRC** (0.165 → 0.22), i.e. in ranking
+  the high-risk patients.
+
+This is the case for a points score: if complexity buys almost nothing, a short
+integer score may match the black box while being readable at the bedside.
+
+Full table: [`results/baselines_cv.csv`](results/baselines_cv.csv).
+
 ## Setup
 ```powershell
 python -m venv .venv
@@ -79,15 +105,17 @@ pip install -r requirements.txt
 $env:PYTHONPATH = "src"
 python -m stroke.eda        # step 2: audit + figures -> results/
 python -m stroke.data       # step 3: writes splits/split.csv
+python -m stroke.baselines  # step 4: CV table + test predictions -> results/
 pytest -q                   # tests
 ```
 
 ## Repo layout
 ```
-data/raw/        dataset (not tracked)
-splits/          fixed train/test split (patient ids)
-notebooks/       exploration
-src/stroke/      package code (eda.py, data.py, features.py)
-tests/           pytest tests
-results/         figures and metrics tables
+data/raw/             dataset (not tracked)
+splits/               fixed train/test split (patient ids)
+notebooks/            exploration
+src/stroke/           package code (eda, data, features, baselines)
+tests/                pytest tests
+results/              figures, metrics tables, test-set predictions
+models/               fitted models (not tracked; rebuilt by running the steps)
 ```

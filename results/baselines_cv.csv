@@ -1,0 +1,4 @@
+model,cv_auroc,cv_auroc_sd,cv_auprc,cv_brier,best_params
+age_only,0.835,0.024,0.165,0.043,-
+logreg,0.849,0.029,0.218,0.0427,{'clf__C': 0.3}
+hgb,0.851,0.026,0.228,0.0421,"{'clf__learning_rate': 0.03, 'clf__max_depth': 2, 'clf__max_iter': 100, 'clf__min_samples_leaf': 50}"
