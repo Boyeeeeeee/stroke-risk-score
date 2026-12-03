@@ -16,7 +16,7 @@ are so few positive cases.
 ## Plan
 1. Repo setup ✅
 2. EDA and data-quality audit ✅
-3. Preprocessing and a fixed train/test split
+3. Preprocessing and a fixed train/test split ✅
 4. Baselines: logistic regression, gradient boosting / EBM
 5. Learned integer points score
 6. Evaluation: discrimination, calibration, decision curves, bootstrap CIs
@@ -48,6 +48,25 @@ use few, clinically defensible variables.
 
 ![Stroke rate by age](results/figures/stroke_rate_by_age.png)
 
+## Preprocessing and split (step 3)
+- **Cleaning before the split** (row-by-row, nothing learned): drop the "Other"
+  gender row, add `bmi_missing`, cap BMI at 60 → 5,109 rows.
+- **Fixed split:** stratified 75/25, seed 42, saved as
+  [`splits/split.csv`](splits/split.csv) (patient id → train/test) so every
+  model is trained and tested on exactly the same patients.
+
+  | Set | Rows | Strokes | Rate |
+  |---|---|---|---|
+  | Train | 3,831 | 187 | 4.88% |
+  | Test | 1,278 | 62 | 4.85% |
+
+- **Fitted preprocessing after the split** (`stroke.features`): median BMI
+  imputation and one-hot encoding are fitted on the training set only.
+  Scaling is optional: off for tree models and for the points score, so
+  thresholds stay in real units (years, mg/dL).
+- The test set holds only 62 strokes, so every test metric is reported with a
+  bootstrap confidence interval.
+
 ## Setup
 ```powershell
 python -m venv .venv
@@ -59,13 +78,16 @@ pip install -r requirements.txt
 ```powershell
 $env:PYTHONPATH = "src"
 python -m stroke.eda        # step 2: audit + figures -> results/
+python -m stroke.data       # step 3: writes splits/split.csv
+pytest -q                   # tests
 ```
 
 ## Repo layout
 ```
 data/raw/        dataset (not tracked)
+splits/          fixed train/test split (patient ids)
 notebooks/       exploration
-src/stroke/      package code (eda.py)
+src/stroke/      package code (eda.py, data.py, features.py)
 tests/           pytest tests
 results/         figures and metrics tables
 ```
