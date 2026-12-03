@@ -1,0 +1,6 @@
+,5%,10%,20%
+Age only (logistic),0.0257,0.0171,0.0031
+"Points score, clinical",0.0248,0.0143,0.0016
+"Points score, full",0.0246,0.0163,0.0006
+Logistic regression,0.0251,0.019,0.0033
+Gradient boosting,0.024,0.016,0.002

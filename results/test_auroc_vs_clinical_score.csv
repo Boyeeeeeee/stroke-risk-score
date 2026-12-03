@@ -1,0 +1,7 @@
+model,auroc_minus_clinical_score,ci_excludes_0
+Age only (logistic),+0.017 (-0.000 to +0.036),False
+"Points score, full",+0.000 (-0.011 to +0.014),False
+Logistic regression,+0.023 (+0.003 to +0.047),True
+Gradient boosting,+0.017 (+0.001 to +0.035),True
+"Logistic regression, no BMI-missing",+0.019 (+0.001 to +0.038),True
+"Gradient boosting, no BMI-missing",+0.023 (+0.008 to +0.039),True
