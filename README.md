@@ -1,108 +1,28 @@
 # stroke-risk-score
 
-Learning a **simple integer points score** for stroke risk (in the style of
-CHA₂DS₂-VASc) and testing whether it holds up against a black-box model, judged
-the way a clinician would judge it: calibration and net benefit, not accuracy.
+**Can a 5-item points card for stroke risk keep up with machine-learning
+models?** I learned an integer points score (in the style of CHA₂DS₂-VASc)
+from 5,110 patient records and compared it with logistic regression and
+gradient boosting on held-out patients. I judged them the way a clinician
+would: by calibration and net benefit, not accuracy.
 
-> Portfolio project. Not a clinical tool and not for medical use.
+> Portfolio project on a public Kaggle dataset. Not a clinical tool and not for
+> medical use.
 
-## Headline result
-On 1,278 held-out patients (62 strokes), a 5-item points card (age bands and
-glucose) is **well calibrated and gives almost the same net benefit as
-logistic regression and gradient boosting** across the 2–20% risk thresholds
-where a clinician would act. It gives up about 0.02 AUROC to them, and it even
-falls slightly below a model using **continuous age alone**, because cutting
-age into four bands throws information away.
+## Result in brief
+On 1,278 held-out patients (62 strokes):
 
-## Why not accuracy?
-Only 4.9% of patients (249 / 5,110) had a stroke, so a model that always says
-"no stroke" scores 95.1% accuracy. This project reports discrimination (AUROC,
-AUPRC), calibration (calibration curves, Brier score) and clinical usefulness
-(decision curve analysis), with bootstrapped confidence intervals because there
-are so few positive cases.
+- **The 5-item card is well calibrated.** Its total predicted risk matches the
+  observed stroke count (observed/expected 0.98).
+- **It gives almost the same net benefit as the black-box models** at every
+  risk threshold between 2% and 20%, the range where a clinician would act.
+- **It gives up about 0.02 AUROC** (0.821 against 0.845 for logistic
+  regression). Most of the loss comes from cutting age into four bands: a
+  model using continuous age alone scores 0.838.
+- **Accuracy would have hidden all of this.** With a 4.9% stroke rate, always
+  predicting "no stroke" scores 95.1%.
 
-## Plan
-1. Repo setup ✅
-2. EDA and data-quality audit ✅
-3. Preprocessing and a fixed train/test split ✅
-4. Baselines: age-only, logistic regression, gradient boosting ✅
-5. Learned integer points score ✅
-6. Evaluation: discrimination, calibration, decision curves, bootstrap CIs ✅
-7. Write-up of results and limitations
-
-## Data
-Kaggle "Stroke Prediction Dataset" (fedesoriano), 5,110 patients, 10 features:
-age, gender, hypertension, heart disease, ever married, work type, residence
-type, average glucose level, BMI, smoking status. Target: `stroke`.
-
-Download it and save it as `data/raw/healthcare-dataset-stroke-data.csv`
-(the `data/` folder is not tracked by git).
-
-## Data-quality findings (step 2)
-Full tables: [`results/eda_summary.md`](results/eda_summary.md).
-
-| Finding | Number | Decision |
-|---|---|---|
-| Missing BMI | 201 rows; stroke rate 19.9% vs 4.3% when present | Impute **and** add a `bmi_missing` indicator: the missingness is informative |
-| Smoking status "Unknown" | 1,544 rows, 682 of them under 18 | Keep as its own category |
-| Strokes under 40 | 8 of 249 (2 under 18) | Age will dominate; report performance by age band |
-| "Other" gender | 1 row | Drop |
-| BMI > 60 | 13 rows | Cap at 60 |
-| Duplicate IDs | 0 | — |
-
-Confounding: ever-married patients have a stroke rate of 6.6% against 1.7%
-for never-married ones, almost entirely because they are older. The score should
-use few, clinically defensible variables.
-
-![Stroke rate by age](results/figures/stroke_rate_by_age.png)
-
-## Preprocessing and split (step 3)
-- **Cleaning before the split** (row-by-row, nothing learned): drop the "Other"
-  gender row, add `bmi_missing`, cap BMI at 60 → 5,109 rows.
-- **Fixed split:** stratified 75/25, seed 42, saved as
-  [`splits/split.csv`](splits/split.csv) (patient id → train/test) so every
-  model is trained and tested on exactly the same patients.
-
-  | Set | Rows | Strokes | Rate |
-  |---|---|---|---|
-  | Train | 3,831 | 187 | 4.88% |
-  | Test | 1,278 | 62 | 4.85% |
-
-- **Fitted preprocessing after the split** (`stroke.features`): median BMI
-  imputation and one-hot encoding are fitted on the training set only.
-  Scaling is optional: off for tree models and for the points score, so
-  thresholds stay in real units (years, mg/dL).
-- The test set holds only 62 strokes, so every test metric is reported with a
-  bootstrap confidence interval.
-
-## Baselines (step 4)
-Tuned with 5-fold stratified cross-validation on the **training set only**.
-No class weighting or SMOTE, because both distort predicted probabilities.
-
-| Model | CV AUROC (± SD) | CV AUPRC | CV Brier |
-|---|---|---|---|
-| Age only (logistic) | 0.835 ± 0.024 | 0.165 | 0.0430 |
-| Logistic regression, all features | 0.849 ± 0.029 | 0.218 | 0.0427 |
-| Gradient boosting, all features | 0.851 ± 0.026 | 0.228 | 0.0421 |
-
-A random model has an AUPRC of 0.049, the prevalence. Age alone does most of
-the work; the tuned boosting model sits at the simplest corner of its grid
-(depth 2, 100 trees). Full table: [`results/baselines_cv.csv`](results/baselines_cv.csv).
-
-## Points score (step 5)
-Framingham-style method, scikit-learn only:
-1. Turn features into readable yes/no items at fixed thresholds (cumulative age
-   bands 45/55/65/75; glucose 140/200 mg/dL; BMI ≥ 30; hypertension; heart
-   disease; smoking; sex).
-2. Pick the k most useful items with a lasso (L1) logistic path.
-3. Refit, scale the coefficients so the largest equals `max_points`, round to
-   integers.
-4. Map total points to risk with a one-variable logistic regression.
-
-`k` and `max_points` are chosen by 5-fold CV on the training set: the smallest
-score within 0.005 AUROC of the best.
-
-**Clinical score** (`points_clinical`, the main result):
+## The score
 
 | Risk factor | Points |
 |---|---|
@@ -114,84 +34,150 @@ score within 0.005 AUROC of the best.
 
 | Total points | 0 | 1 | 5 | 6 | 7 | 8 | 9 |
 |---|---|---|---|---|---|---|---|
-| Predicted risk | 0.2% | 0.4% | 3.5% | 6.0% | 10.1% | 16.4% | 25.7% |
+| Predicted stroke risk | 0.2% | 0.4% | 3.5% | 6.0% | 10.1% | 16.4% | 25.7% |
 
-CV AUROC 0.838 ± 0.029, Brier 0.0429.
+Hypertension, heart disease, BMI, smoking and sex were all offered to the
+selection step. None made the card: in this dataset their apparent effect is
+mostly explained by age.
 
-"BMI not recorded" was strong in cross-validation, but it describes how the data
-was gathered, not something a clinician could score, so it is excluded from the
-clinical score. A comparison score that may use it (`points_full`: the same items
-plus "BMI not recorded" +3) reached a CV AUROC of 0.851. **This advantage did not
-hold on the test set** (see step 6).
-
-Hypertension and heart disease were offered but not selected: their high crude
-stroke rates (13% and 17%) are mostly explained by age.
-
-Full score cards with patient counts: [`results/points_score_card.md`](results/points_score_card.md).
-
-## Test-set evaluation (step 6)
-All models were scored once on the held-out test set. 95% CIs come from 2,000
-bootstrap resamples of test patients; AUROC differences are paired (same
-resamples for every model).
+## Test-set results
+95% confidence intervals from 2,000 bootstrap resamples of test patients.
 
 | Model | AUROC | AUPRC | Brier | Observed/expected | Calibration slope |
 |---|---|---|---|---|---|
 | Age only (logistic) | 0.838 (0.789–0.883) | 0.197 | 0.0415 | 1.01 | 1.05 |
-| **Points score, clinical** | 0.821 (0.767–0.875) | 0.174 | 0.0419 | 0.98 | 0.81 (0.58–1.24) |
-| Points score, full | 0.821 (0.769–0.872) | 0.177 | 0.0423 | 1.01 | 0.80 |
-| Logistic regression | **0.845** (0.796–0.891) | **0.257** | **0.0407** | 0.99 | 1.02 |
-| Gradient boosting | 0.838 (0.790–0.885) | 0.214 | 0.0418 | 1.01 | 1.04 |
+| **Points score (5 items)** | 0.821 (0.767–0.875) | 0.174 | 0.0419 | 0.98 | 0.81 (0.58–1.24) |
+| Logistic regression (10 features) | **0.845** (0.796–0.891) | **0.257** | **0.0407** | 0.99 | 1.02 |
+| Gradient boosting (10 features) | 0.838 (0.790–0.885) | 0.214 | 0.0418 | 1.01 | 1.04 |
 
-Full table with all CIs: [`results/test_metrics.csv`](results/test_metrics.csv).
+A random model has an AUPRC of 0.049, the prevalence. Paired AUROC gaps
+against the points score: logistic regression +0.023 (+0.003 to +0.047),
+boosting +0.017 (+0.001 to +0.035), age only +0.017 (−0.000 to +0.036). Full
+tables: [`results/test_metrics.csv`](results/test_metrics.csv),
+[`results/test_auroc_vs_clinical_score.csv`](results/test_auroc_vs_clinical_score.csv).
 
-**Discrimination.** Paired AUROC gaps against the clinical score: logistic
-regression +0.023 (+0.003 to +0.047), boosting +0.017 (+0.001 to +0.035), age
-only +0.017 (−0.000 to +0.036). The black boxes are better, but only just
-significantly. Continuous age alone does slightly better than the score:
-banding age costs discrimination.
+| Decision curves | Calibration |
+|---|---|
+| ![Decision curves](results/figures/decision_curves.png) | ![Calibration](results/figures/calibration.png) |
 
-**Calibration.** Every model's total predicted risk matches the observed stroke
-count (observed/expected ≈ 1). The points scores have a slope of about 0.8,
-meaning their extreme risks are slightly too extreme, but the CI includes 1.
+At a 10% risk threshold, net benefit is 0.019 for logistic regression, 0.017
+for age only and 0.014 for the points score. All models beat "treat everyone"
+and "treat no one" ([`results/test_net_benefit.csv`](results/test_net_benefit.csv)).
 
-![Calibration](results/figures/calibration.png)
+## Method
+1. **Data audit** (`stroke.eda`). See the data notes below.
+2. **Fixed split** (`stroke.data`). Stratified 75/25, saved as patient IDs in
+   [`splits/split.csv`](splits/split.csv) so every model sees the same patients.
+   Row-by-row cleaning happens before the split; anything learned from data
+   (BMI imputation, encoding) is fitted on the training set only.
+3. **Baselines** (`stroke.baselines`). Age-only logistic regression, full
+   logistic regression and gradient boosting, tuned by 5-fold CV on the
+   training set.
+4. **Points score** (`stroke.points_score`). Yes/no items at pre-set clinical
+   thresholds → lasso selects k items → refit → scale and round coefficients to
+   integers → one-variable logistic regression maps points to risk. The number
+   of items and the points range are chosen by CV: the smallest score within
+   0.005 AUROC of the best.
+5. **Evaluation** (`stroke.evaluate`). Every model scored once on the test set:
+   AUROC, AUPRC, Brier, observed/expected, calibration slope, paired bootstrap
+   comparisons and decision curves.
 
-**Clinical usefulness.** Net benefit is almost the same for every model between
-the 2% and 20% risk thresholds, and all of them beat "treat everyone" and
-"treat no one". At a 10% threshold: logistic regression 0.019, age only 0.017,
-points score 0.014.
+## Design decisions
+- **No SMOTE and no class weighting.** Both push predicted probabilities away
+  from real risk, and calibrated probabilities are what a clinician uses. A
+  test enforces this.
+- **Probability metrics, not accuracy.** At 4.9% prevalence, accuracy rewards
+  doing nothing.
+- **Bootstrap confidence intervals on everything.** With 62 test strokes, a
+  single AUROC number overstates certainty; differences of 0.01–0.02 are within
+  the noise.
+- **"BMI not recorded" left out of the clinical score.** Patients with no BMI
+  recorded had a 19.9% stroke rate against 4.3%, which makes it a strong
+  predictor in cross-validation. But it describes how the data was gathered, not
+  a risk factor a clinician could score. A comparison score that was allowed to
+  use it scored no better on the test set (0.821), and removing it from the
+  black-box models didn't hurt them (0.840 / 0.844).
+- **The score was not revised after seeing the test set.** Test results showed
+  that banding age costs discrimination. Any revision made in response would be
+  judged on patients that influenced it, inflating its numbers. The result is
+  reported as it stands; a finer age scale is listed under future work.
+- **Scikit-learn only for the score.** The dedicated library (FasterRisk)
+  depends on an old pandas that no longer builds. The rounding method used here
+  is the standard Framingham-style approach, and every step can be inspected.
 
-![Decision curves](results/figures/decision_curves.png)
+## Limitations
+- **One dataset of unknown origin, no external validation.** The Kaggle
+  dataset's source isn't documented. The score may not transfer to any real
+  population.
+- **Not a prognostic score.** The data is a single snapshot that records whether
+  a stroke occurred, with no follow-up period. CHA₂DS₂-VASc predicts risk over
+  a time horizon; this score only ranks patients within this dataset.
+- **Small number of events.** 249 strokes in total and 62 in the test set give
+  wide confidence intervals; most model differences are not significant.
+- **Coarse age bands.** The pre-set 45/55/65/75 cut-points lose information
+  compared with continuous age (0.821 vs 0.838 AUROC).
+- **Unclear variable definitions.** "Average glucose level" has no stated
+  measurement method or period, and smoking status is "Unknown" for 30% of
+  patients.
+- **Not checked across subgroups.** Calibration hasn't been checked separately
+  by sex, age band or urban/rural residence.
+- **Selection isn't clinical judgement.** Hypertension and heart disease not
+  making the card is a property of this dataset, not evidence that they don't
+  matter.
 
-**BMI-missing ablation.** Refitting the baselines with the "BMI not recorded"
-signal removed left test AUROC unchanged (logistic 0.840, boosting 0.844). The
-cross-validation hint that this artefact drove the black boxes' advantage did
-not replicate. The two points scores are also identical on the test set.
+## Future work
+- **Finer age scale** (for example a point per decade from 45), chosen by
+  cross-validation and judged on fresh data, not this test set.
+- **External validation** on a documented cohort with follow-up.
+- **Subgroup calibration** by sex, age band and residence.
+- **Comparison with optimisation-based score learners** (FasterRisk, RiskSLIM)
+  once their dependencies install cleanly.
 
-## Setup
+## Data notes
+Kaggle "Stroke Prediction Dataset" (fedesoriano): 5,110 patients, 10 features,
+249 strokes (4.9%). Full audit: [`results/eda_summary.md`](results/eda_summary.md).
+
+| Finding | Number | Decision |
+|---|---|---|
+| Missing BMI | 201 rows; stroke rate 19.9% vs 4.3% when present | Impute and add a `bmi_missing` indicator |
+| Smoking status "Unknown" | 1,544 rows, 682 of them under 18 | Keep as its own category |
+| Strokes under 40 | 8 of 249 (2 under 18) | Age dominates |
+| "Other" gender | 1 row | Drop |
+| BMI > 60 | 13 rows | Cap at 60 |
+| Duplicate IDs | 0 | — |
+
+Ever-married patients have a 6.6% stroke rate against 1.7% for never-married
+ones, almost entirely because they are older. That's a reminder to keep the
+score to clinically defensible variables.
+
+Cross-validation results on the training set (all models, full grids):
+[`results/baselines_cv.csv`](results/baselines_cv.csv),
+[`results/points_score_cv.csv`](results/points_score_cv.csv). Score cards with
+patient counts per points total: [`results/points_score_card.md`](results/points_score_card.md).
+
+## Reproduce
+Download the dataset from Kaggle and save it as
+`data/raw/healthcare-dataset-stroke-data.csv` (not tracked by git).
+
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-```
 
-## Run
-```powershell
 $env:PYTHONPATH = "src"
-python -m stroke.eda           # step 2: audit + figures -> results/
-python -m stroke.data          # step 3: writes splits/split.csv
-python -m stroke.baselines     # step 4: CV table + test predictions -> results/
-python -m stroke.points_score  # step 5: score cards + test predictions -> results/
-python -m stroke.evaluate      # step 6: test metrics, ablation, figures (1-3 min)
-pytest -q                      # tests
+python -m stroke.eda           # data audit + figures
+python -m stroke.data          # fixed train/test split
+python -m stroke.baselines     # CV-tuned baselines + test predictions
+python -m stroke.points_score  # points score + test predictions
+python -m stroke.evaluate      # test metrics, ablation, figures (1-3 min)
+pytest -q                      # 16 tests
 ```
 
 ## Repo layout
 ```
 data/raw/             dataset (not tracked)
 splits/               fixed train/test split (patient ids)
-notebooks/            exploration
-src/stroke/           package code (eda, data, features, baselines, points_score, evaluate)
+src/stroke/           eda, data, features, baselines, points_score, evaluate
 tests/                pytest tests
 results/              figures, metrics tables, score cards, test-set predictions
 models/               fitted models (not tracked; rebuilt by running the steps)
